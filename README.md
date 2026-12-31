@@ -40,6 +40,38 @@ python main.py
 
 To use Trident with a chess GUI, add the Trident.bat executable through your preferred UCI-compatible interface.
 
+## Play on Lichess with Docker
+
+Trident can run as a Lichess bot on any always-on machine (x86 or ARM) with Docker. The container runs `mainv2-tt.py` through [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot). It only makes outgoing connections, so no ports have to be opened.
+
+1. Create a **new** Lichess account and don't play any games on it.
+2. While logged in to that account, [create a token](https://lichess.org/account/oauth/token/create?scopes[]=bot:play&description=trident) with the `bot:play` scope.
+3. Add the token to `.env` (this file is ignored by git):
+
+```bash
+cp .env.example .env
+```
+
+4. Upgrade the account to a bot account. **This can't be undone.** The bot starts right after the upgrade, press Ctrl+C to stop it:
+
+```bash
+docker compose run --build --rm trident python3 lichess-bot.py -u --disable_auto_logging
+```
+
+5. Start the bot in the background:
+
+```bash
+docker compose up -d --build
+```
+
+6. Check the logs, then challenge the bot from another account:
+
+```bash
+docker compose logs -f
+```
+
+The time controls, the number of games and the other settings are in `docker/config.yml`. Run `docker compose restart` after changing them.
+
 ## Built With
 
 * Python
