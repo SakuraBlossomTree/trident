@@ -1,0 +1,43 @@
+# lichess-bot settings for Trident
+# All the options: https://github.com/lichess-bot-devs/lichess-bot/wiki/Configure-lichess-bot
+# Restart the container after changing this file: docker compose restart
+
+token: "set LICHESS_BOT_TOKEN in the .env file"
+url: "https://lichess.org/"
+
+engine:
+  dir: "/trident"
+  name: "mainv2-tt.py"
+  interpreter: "python3"
+  protocol: "uci"
+  ponder: false                    # Trident can't think on the opponent's time
+
+  draw_or_resign:
+    resign_enabled: false
+    offer_draw_enabled: true
+
+move_overhead: 1000                # In milliseconds, increase if the bot loses on time
+
+challenge:
+  concurrency: 1                   # Games at the same time, each one uses a full CPU core
+  accept_bot: true
+  min_base: 180                    # Seconds, so 3 to 30 minute games
+  max_base: 1800
+  min_increment: 0
+  max_increment: 20
+  variants:
+    - standard
+  time_controls:
+    - blitz
+    - rapid
+    - classical
+  modes:
+    - casual
+    - rated
+
+greeting:
+  hello: "Hi! I'm {me}, running the Trident engine. Good luck!"
+  goodbye: "Good game!"
+
+matchmaking:
+  allow_matchmaking: false         # Set to true to challenge other bots automatically

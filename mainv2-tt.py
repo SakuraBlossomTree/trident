@@ -21,6 +21,11 @@ TT = {}
 
 MAX_TT_SIZE = 500_000
 
+# All of these are in milliseconds
+DEFAULT_MOVE_TIME = 5000
+MIN_MOVE_TIME = 10
+MOVETIME_MARGIN = 50
+
 # Piece values and PST 
 # https://www.chessprogramming.org/Simplified_Evaluation_Function  Got them from this link
 
@@ -233,6 +238,9 @@ def get_ordered_moves(board, captures_only=False):
 # https://www.chessprogramming.org/Quiescence_Search
 
 def quiescene_search(board, alpha, beta):
+    if time.time() - search_start >= time_limit:
+        raise TimeoutError
+
     static_eval = evaluate_board(board)
     best_value = static_eval
     if best_value >= beta:
@@ -355,7 +363,13 @@ def find_best_move(board, max_depth):
 
     for move in get_ordered_moves(board):
         board.push(move)
-        score = -negamax(board, max_depth - 1, -beta, -alpha)
+        try:
+            score = -negamax(board, max_depth - 1, -beta, -alpha)
+        except TimeoutError:
+            # Even depth 1 did not finish, the best move so far is better than nothing
+            if max_depth == 1 and best_move:
+                break
+            raise
         board.pop()
         
         if score > best_score:
@@ -367,6 +381,28 @@ def find_best_move(board, max_depth):
     return best_move, best_score
 
     
+# This decides how many seconds we can think for a "go" command
+# movetime is a fixed time for the move, lichess-bot uses it for the first move of the game
+# Otherwise we use a part of our remaining clock, but never most of it so that we don't flag
+# If there is no time given at all then we use DEFAULT_MOVE_TIME
+
+def get_time_limit(board, parts):
+    def get_value(name):
+        return int(parts[parts.index(name) + 1]) if name in parts else None
+
+    movetime = get_value("movetime")
+    base = get_value("wtime" if board.turn == chess.WHITE else "btime")
+    inc = get_value("winc" if board.turn == chess.WHITE else "binc") or 0
+
+    if movetime is not None:
+        limit = movetime - MOVETIME_MARGIN
+    elif base is not None:
+        limit = min(base / 20 + inc / 2, base / 2)
+    else:
+        limit = DEFAULT_MOVE_TIME
+
+    return max(limit, MIN_MOVE_TIME) / 1000
+
 # Writing logs for debugging purposes
 
 # def log_message(message: str):
@@ -381,7 +417,12 @@ def uci_loop():
     
     while True:
         try:
-            line = sys.stdin.readline().strip()
+            line = sys.stdin.readline()
+            if not line:
+                # The GUI closed the connection
+                break
+
+            line = line.strip()
             if not line:
                 continue
 
@@ -391,7 +432,7 @@ def uci_loop():
             command = parts[0]
             
             if command == "uci":
-                sys.stdout.write("id name Tridentv1\n")
+                sys.stdout.write("id name Tridentv2\n")
                 sys.stdout.write("id author SakuraBlossomTree\n")
                 sys.stdout.write("uciok\n")
                 sys.stdout.flush()
@@ -430,27 +471,7 @@ def uci_loop():
                 start_time = time.time()
                 # MAX_DEPTH = 4 
 
-                wtime = btime = None
-                winc = binc = 0 
-
-                if "wtime" in parts:
-                    wtime = int(parts[parts.index("wtime") + 1])
-                if "btime" in parts:
-                    btime = int(parts[parts.index("btime") + 1])
-                if "winc" in parts:
-                    winc = int(parts[parts.index("winc") + 1])
-                if "binc" in parts:
-                    binc = int(parts[parts.index("binc") + 1])
-
-                if board.turn == chess.WHITE:
-                    base = wtime
-                    inc = winc
-                else:
-                    base = btime
-                    inc = binc
-
-                time_limit = base / 20 + inc / 2
-                time_limit /= 1000
+                time_limit = get_time_limit(board, parts)
                 search_start = time.time()
 
                 if not banner_logged:
@@ -460,11 +481,13 @@ def uci_loop():
                 # best_move, best_score = find_best_move(board, max_depth=MAX_DEPTH)
 
                 depth = 1
-                best_move = None
+                # Start with any legal move so that we always have something to play
+                best_move = next(iter(board.legal_moves), None)
                 best_score = 0
-                while True:
+                while best_move:
                     try:
-                        move, score = find_best_move(board, depth)
+                        # Search on a copy because a timeout leaves the searched moves on the board
+                        move, score = find_best_move(board.copy(), depth)
                         if move:
                             best_move = move
                             best_score = score
@@ -487,7 +510,7 @@ def uci_loop():
                 # log_message(f"info depth {MAX_DEPTH} score cp {int(best_score)}")
 
                 sys.stdout.write(f"info depth {depth - 1} score cp {int(best_score)}\n")
-                sys.stdout.write(f"bestmove {best_move.uci()}\n")
+                sys.stdout.write(f"bestmove {best_move.uci() if best_move else '0000'}\n")
                 sys.stdout.flush()
 
             elif command == "quit":
@@ -495,8 +518,8 @@ def uci_loop():
                 break
                 
         except Exception as e:
-            # log_message(f"ERROR: An exception occurred: {e}")
-            pass
+            # stdout is only for UCI, so errors go to stderr
+            print(f"ERROR: An exception occurred: {e!r}", file=sys.stderr, flush=True)
 
 if __name__ == "__main__":
     uci_loop()
